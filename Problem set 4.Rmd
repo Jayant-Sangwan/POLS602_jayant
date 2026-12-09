@@ -1,0 +1,174 @@
+---
+title: "Problem Set 4"
+output: html_document
+date: "2026-12-02"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+```{r, include=FALSE}
+# Packages 
+library(dplyr)
+library(stargazer)
+```
+
+```{r}
+Pset4_data <- read.csv("https://raw.githubusercontent.com/MLBurnham/pols_602_fall_2026/refs/heads/main/assignments/thermometers_hw04.csv")
+
+Pset4_data <- Pset4_data %>% filter(!is.na(ft_immig), !is.na(ft_dem))
+```
+
+### a) 
+
+```{r, warning=FALSE}
+Pset4_data_a <- Pset4_data %>%  
+    mutate(ft_immig_ord = case_when(
+    ft_immig >= 0 & ft_immig <= 19 ~ 1,
+    ft_immig >= 20 & ft_immig <= 39 ~ 2,
+    ft_immig >= 40 & ft_immig <= 59 ~ 3,
+    ft_immig >= 60 & ft_immig <= 79 ~ 4,
+    ft_immig >= 80 & ft_immig <= 100 ~ 5,))
+
+model_a <- lm(ft_immig_ord ~ ft_dem , data = Pset4_data_a)
+
+stargazer(model_a, type = "text")
+
+
+```
+
+The coefficient for `ft_dem` is 0.016, which indicates that with one-point increase in `ft_dem` leads to a 0.016 scale points increase in `ft_immig_ordinal`, and this effect is statistically significant ($p<0.01$).
+
+
+### b) 
+
+```{r, warning=FALSE}
+
+# making the dummies
+Pset4_data_b <- Pset4_data_a %>%  
+    mutate(ft_immig_ord_2 = case_when(
+    ft_immig_ord == 1~ 0,
+    ft_immig_ord >= 2 ~ 1))
+Pset4_data_b <- Pset4_data_b %>%  
+    mutate(ft_immig_ord_3 = case_when(
+    ft_immig_ord <= 2~ 0,
+    ft_immig_ord >= 3 ~ 1))
+Pset4_data_b <- Pset4_data_b %>%  
+    mutate(ft_immig_ord_4 = case_when(
+    ft_immig_ord <= 3~ 0,
+    ft_immig_ord >= 4 ~ 1))
+Pset4_data_b <- Pset4_data_b %>%  
+    mutate(ft_immig_ord_5 = case_when(
+    ft_immig_ord <= 4~ 0,
+    ft_immig_ord == 5 ~ 1))
+
+models <- list() # to store all the models
+
+# storing the models with different dummies
+for (i in 2:5) {
+  var_name <- paste0("ft_immig_ord_", i)
+  
+  models[[paste0("model_b_", i)]] <- 
+  lm(Pset4_data_b[[var_name]] ~ ft_dem, data = Pset4_data_b)
+}
+
+all_models <- c(list(model_a), models)
+
+
+stargazer(
+  all_models,
+  type = "text",
+  title = "Ordinal OLS and Linear Probability Models",
+  column.labels = c("Ordinal OLS", "k = 2", "k = 3", "k = 4", "k = 5"),
+  model.numbers = FALSE,
+  dep.var.labels.include = FALSE,
+  dep.var.caption = "",
+  keep.stat = c("n", "rsq"),
+  digits = 6
+)
+
+# we know that the ols from the ordinal variable should be the sum of the all individual slopes we had from this the LPM with each cut-off dummy variable. 
+
+slope <- numeric()
+
+for (i in seq_along(models)) {
+  slope[i] <- unname(coef(models[[i]])[2])
+}
+
+```
+The estimated slopes differ across the four linear probability models, ranging from 0.0021 to 0.0057. The largest estimated association occurs at $(k=4)$, where a one-point increase in ft_dem is associated with a 0.573 percentage-point increase in the probability of scoring in category 4 or higher. However, as shown below,  the sum of all four slopes is 0.016, which is equal to the coefficient obtained in part (a). This follows because the original ordinal variable can be expressed as one plus the sum of the four binary indicators, and OLS is linear in the dependent variable.
+
+```{r}
+# Adding the slopes
+sum(slope)
+# Comparing with the original slope
+coef(model_a)["ft_dem"]
+```
+
+### c)
+
+```{r}
+par(mfrow = c(1,2))
+plot(model_a, which = 1)
+plot(models[[2]], which = 1)
+
+```
+In both models, the conditional variance of the errors appears to depend on our independent variable `ft_dem`, indicating heteroskedasticity. In the ordinal model, the residuals form five parallel downward-sloping lines corresponding to the five possible values of the coded outcome. As `ft_dem` increases, responses become increasingly concentrated near the upper bound of the scale. This ceiling effect limits the variation in the outcome, resulting in a general decline in the conditional variance of the errors. Similarly, in the linear probability model, the residuals form two parallel lines corresponding to the two possible outcomes. In both cases, heteroskedasticity does not itself bias the OLS coefficient estimates, but it makes conventional standard errors unreliable. Therefore, heteroskedasticity-robust standard errors should be used.
+
+### d)
+
+
+```{r}
+
+Pset4_data_d <- Pset4_data
+
+# Number of categories
+K_values <- c(3, 5, 10, 50, 100)
+
+# Creating a dataframe to store results
+results_d <- data.frame(
+  Model = paste("K =", K_values),
+  Slope = NA,
+  R_squared = NA
+)
+
+for (i in seq_along(K_values)) {
+  
+  K <- K_values[i]
+  
+# Dividing the thermometer into K equal-width categories
+  Pset4_data_d$category <- cut(
+    Pset4_data_d$ft_immig,
+    breaks = seq(0, 100, length.out = K + 1),
+    labels = FALSE,
+    right = FALSE,
+    include.lowest = TRUE
+  )
+  
+  # Estimating the regression
+  fit <- lm(category ~ ft_dem, data = Pset4_data_d)
+  
+  # Converting the slope back to thermometer points
+  results_d$Slope[i] <- coef(fit)["ft_dem"] * (100 / K)
+  
+  # Extracting R-squared
+  results_d$R_squared[i] <- summary(fit)$r.squared
+}
+
+# Regression using the original thermometer
+raw_model <- lm(ft_immig ~ ft_dem, data = Pset4_data_d)
+
+# Adding results to our dataframe
+results_d <- rbind(
+  results_d,
+  data.frame(
+    Model = "Raw thermometer",
+    Slope = unname(coef(raw_model)["ft_dem"]),
+    R_squared = summary(raw_model)$r.squared
+  )
+)
+
+print(results_d)
+```
+
+As the number of categories increases, both the rescaled slope and the R-squared approach the estimates obtained using the original thermometer. This occurs because dividing the thermometer into fewer categories results in a greater loss of information about differences between respondents. These results suggest that treating ordinal data as numeric can provide a reasonable approximation when there are sufficiently many categories and the intervals between them are approximately equal.
