@@ -1,0 +1,348 @@
+---
+title: 'Assignment 2: 602'
+author: "Jayant Sangwan"
+date: "2026-10-30"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, include=FALSE}
+library(tidyverse)
+library(MASS)
+library(patchwork)
+library(lmPerm)
+library(modelsummary)
+library(stargazer)
+```
+
+# Problem 1: Simulation
+
+Creating a dataset where my outcome variable `y` is a linear function of a treatment variable `x` and a confounding variable `z`
+
+```{r, warning=FALSE}
+
+true_dgp <- function(n, b0 = 1, b1 = 2, b2 = 1, sigma = 1, rho = 0) {
+  Sigma <- matrix(c(1, rho,
+                    rho, 1), nrow = 2)
+  X <- mvrnorm(n, mu = c(0, 0), Sigma = Sigma)
+  x <- X[, 1]; z <- X[, 2]
+  y <- b0 + b1 * x + b2 * z + rnorm(n, sd = sigma)
+  data.frame(y, x, z)
+}
+
+set.seed(1704)
+
+datasetQ1<- true_dgp(n = 500, rho = 0.7) # creating the dataset using the function we made, with observations and  the confounding variable z, that is correlated with both x and y. 
+  modelQ1 <- lm(y~x+z, data=datasetQ1)
+
+  stargazer(modelQ1, type = "text")
+```
+
+### a).
+
+To demonstrate the coefficient's sampling distribution what we need to do is to run a Monte-Carlo simulation where we want to recover the sampling distribution of the coefficients. That is rerun the model on a lot of samples of the population we just specified above.
+
+```{r}
+# setting up the monte-carlo simulations: 
+
+# collecting all the the coeficeints to plot later
+estimator <- function(data) {
+  fit <- lm(y ~ x + z , data = data)
+  
+  coefs <- coef(fit)
+  ses   <- sqrt(diag(vcov(fit)))
+  
+  out <- c(coefs, ses)
+  names(out) <- c(
+    paste0("b_",  names(coefs)),
+    paste0("se_", names(ses))
+  )
+  out
+}
+
+# the monet-carlo function. 
+mc <- function(obs = 500, trials, ...) {
+  temp <- estimator(true_dgp(obs, ...))
+  param_names <- names(temp)
+  
+  results <- matrix(NA, nrow = trials, ncol = length(temp))
+  colnames(results) <- param_names
+  
+  for (m in 1:trials) {
+    data <- true_dgp(obs, ...)
+    results[m, ] <- estimator(data)
+  }
+  
+  data.frame(trial = 1:trials, results)
+}
+
+results <- mc(trials = 1000, rho = 0.7) 
+       
+```
+
+We can graph the estimates we got from each iteration of the simulation. This is a sampling distribution of the coefficients, with each point in the distribution representing a point estimate of coefficient resulting from a linear OLS model fitted from a sample coming from the population as we defined it in question 1.
+
+```{r}
+mean_bx = mean(results$b_x)
+
+ggplot(data=results, aes(x = b_x))+
+  geom_density(colour = "black", fill = "steelblue", alpha = 0.5) +
+        geom_vline(xintercept = mean_bx, color = "red", linewidth = 1, linetype = "dashed") +
+  geom_vline(xintercept = 2, color = "black", linewidth = 1, linetype = "solid") +
+  labs(
+    title = "Sampling Distributions of Treatment Variables' coefficient",
+    subtitle = "Solid line = True DGP Value of the coefficient | Dashed lines = Estimator Mean",
+   caption = "Distribution of the OLS Estimates fitted on 1000 samples \n from the True DGP defined in Question 1", 
+    x = "Estimate",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+```
+
+We can see that the sampling distribution of the estimated treatment coefficient is approximately normal and centered around the true parameter value of 2.
+
+### b).
+
+To compute the bootstrapped standard error we have to do what we call re sampling with replacement. This is an alternative method where we do not have to calculate the standard errors analytically.
+
+```{r}
+# for this we will use the data we made in question 1. 
+bootstrap <- function(data, resample_size, trials) {
+  
+  # 3 coefficients from lm(y ~ x + z): Intercept, x, and z
+  num_coefficients <- 3
+  bootstraped_coeffs <- matrix(NA, nrow = trials, ncol = num_coefficients)
+  
+  for (i in 1:trials) {
+    row_indices <- sample(1:nrow(data), size = resample_size, replace = TRUE)
+    resample_data <- data[row_indices, ]
+    
+    bootfit <- lm(y ~ x + z, data = resample_data)
+    
+    bootstraped_coeffs[i, ] <- coef(bootfit)
+  }
+  
+
+  bootstraped_se_b0 <- sd(bootstraped_coeffs[, 1])
+  bootstraped_se_b1 <- sd(bootstraped_coeffs[, 2])
+  bootstraped_se_b2 <- sd(bootstraped_coeffs[, 3])
+  
+  return(c(SE_Intercept = bootstraped_se_b0, 
+           SE_x = bootstraped_se_b1, 
+           SE_z = bootstraped_se_b2))
+}
+
+set.seed(1704)
+bootstraped_se <- bootstrap(data = datasetQ1, resample_size = 500, trials = 1000)
+print(bootstraped_se)
+# We can also see the Standard errors we got from the OLS: 
+standard_errors <- summary(modelQ1)$coefficients[, "Std. Error"]
+print(standard_errors)
+
+```
+
+We can see that our bootstrapped standard errors are really similar to the standard error estimate we got from the OLs estimator. Specifically the Bootstraped Standard error for our main treatment variable $x$ is $\approx 0.065$, which is pretty close to the standard errors calculated analytically by the OLS model ($\approx 0.062$).
+
+### c).
+
+```{r}
+
+# 1. collecting all the the coefficients to plot later
+estimator_c <- function(data) {
+  fit <- lm(y ~ x , data = data)
+  
+  coefs <- coef(fit)
+  ses   <- sqrt(diag(vcov(fit)))
+  
+  out <- c(coefs, ses)
+  names(out) <- c(
+    paste0("b_",  names(coefs)),
+    paste0("se_", names(ses))
+  )
+  out
+}
+
+# 2. Setting up the Monte-Carlo function.
+
+mc_c <- function(obs = 500, trials, ...) {
+  temp <- estimator_c(true_dgp(obs, ...))
+  param_names <- names(temp)
+  
+  results_c <- matrix(NA, nrow = trials, ncol = length(temp))
+  colnames(results_c) <- param_names
+  
+  for (m in 1:trials) {
+    data_c <- true_dgp(obs, ...)
+    results_c[m, ] <- estimator_c(data_c)
+  }
+  
+  data.frame(trial = 1:trials, results_c)
+}
+
+set.seed(1704)
+
+results_c <- mc_c(trials = 1000, rho = 0.7)
+
+mean_bx_c = mean(results_c$b_x)
+
+
+ggplot(data=results_c, aes(x = b_x))+
+  geom_density(colour = "black", fill = "steelblue", alpha = 0.5) +
+        geom_vline(xintercept = mean_bx_c, color = "red", linewidth = 1, linetype = "dashed") +
+  geom_vline(xintercept = 2, color = "black", linewidth = 1, linetype = "solid") +
+  labs(
+    title = "Sampling Distributions of Treatment Variables' coefficient",
+    subtitle = "Solid line = True DGP Value of the coefficient | Dashed lines = Estimator Mean",
+   caption = "Distribution of the OLS Estimates fitted on 1000 samples \n from the True DGP defined in Question 1", 
+    x = "Estimate",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+
+
+
+
+```
+
+We can see that omitting the confounding variable introduces systematic bias in the estimated treatment coefficient. Although the sampling distribution remains approximately normal, it is centered around 2.7, whereas the true effect size is 2. This implies that approximate normality of a coefficient's sampling distribution does not guarantee valid inference about the true treatment effect. Hypothesis tests based on a biased estimator may lead us to reject a true null hypothesis.
+
+# Problem 2: Data Analysis
+
+For this I will be working with the data available at the git hub for the course. The feeling thermometer data.
+
+```{r}
+datasetQ2 <- read.csv("https://raw.githubusercontent.com/MLBurnham/pols_602_fall_2026/refs/heads/main/data/thermometers.csv")
+
+head(datasetQ2)
+```
+
+### a).
+
+For the problem set, I am going to look if men and women have systematically different feelings towards the democrats?
+
+The hypothesis here would be that men and women have different opinions towards Democrats.
+
+To check whether this difference is statistically significant I use a two-sided Welch's t-test because the population standard deviations are unknown.
+
+The level of significance we are choosing for this is the conventional 0.05 level or 5%. Thus, $\alpha = 0.05$.
+
+$$H_0: \mu_{women}-\mu_{men} = 0 \\
+H_1: \mu_{women}-\mu_{men} \neq 0
+$$
+
+```{r}
+datasetQ2$gender_numeric <- as.numeric(as.factor(datasetQ2$sex))
+# making the dummy variable. 
+datasetQ2$gender_dummy <- ifelse(datasetQ2$sex == "Female", 1, 0)
+t_test_q2_a <- t.test(ft_dem ~ gender_dummy, data = datasetQ2)
+
+t_test_q2_a
+
+```
+
+Women, on average, rate Democrats 13.59 points higher on the feeling thermometer than men. The difference is statistically significant $(t=-13.721,\ p<0.001)$. Therefore, we reject the null hypothesis of equal population means at the 5% significance level.
+
+### b).
+
+Fitting a linear model for this.
+
+The dependent variable here will be the feelings towards democrats and the independent variable will be a dummy variable to identify Female and Male respondents.
+
+```{r, warning=FALSE}
+
+model_Q2_b<- lm(ft_dem ~ gender_dummy, data = datasetQ2)
+
+
+stargazer(model_Q2_b, type="text", report = "vc*st")
+
+```
+The coefficient on the gender dummy indicates that women, on average, rate Democrats 13.59 points higher on the feeling thermometer than men. The standard error of 0.989 estimates the standard deviation of this coefficient across repeated samples. The t-statistic of 13.74 indicates that the estimated coefficient is 13.74 standard errors above the hypothesized value of zero. The p-value is less than 0.001, indicating that a result this extreme would be highly unlikely under the null hypothesis. Therefore, we reject the null hypothesis at the 5% significance level.
+
+### c).
+
+```{r}
+# let us make the permutation test function. 
+# the basic premise of permutation test is to make the null distribution by randomly assigning the treatment label and then comparing the treatment effect we get from the data to the null distribution and find if the treatment effect value is significantly different from the the treatment values we get form random treatment assignments. 
+
+
+#making a function that makes the null distribution
+permutation_null_dist <- function(reps = 1000, data, treatment_var, dv) {
+
+
+  # Extracting column values
+  treatment <- data[[treatment_var]]
+  outcome <- data[[dv]]
+#getting rid of missing data as ft_dem has some missing values which can cause problems while using the mean function
+  keep <- !is.na(treatment) & !is.na(outcome)
+  treatment <- treatment[keep]
+  outcome <- outcome[keep]
+  
+  # storing container
+  null_diffs <- numeric(reps)
+
+  for (b in seq_len(reps)) {
+
+    shuffled_treatment <- sample(treatment, replace = FALSE)
+
+    null_diffs[b] <- mean(outcome[shuffled_treatment == 1]) -
+                     mean(outcome[shuffled_treatment == 0])
+  }
+
+  return(null_diffs)
+}
+
+
+```
+
+```{r}
+set.seed(1704)
+
+null_distribution <- permutation_null_dist(
+  reps = 1000,
+  data = datasetQ2,
+  treatment_var = "gender_dummy",
+  dv = "ft_dem"
+)
+
+observed_diff <- (mean(datasetQ2$ft_dem[datasetQ2$gender_dummy == 1], na.rm = TRUE) -
+                 mean(datasetQ2$ft_dem[datasetQ2$gender_dummy == 0], na.rm = TRUE))
+
+extreme_count <- sum(abs(null_distribution) >= abs(observed_diff)) # two tailed by looking at both negative and positive values 
+p_value <- (extreme_count + 1) / (length(null_distribution) + 1) # we add one to make sure that the numerator is not 0 in case there is no value that is as extreme in as the observed treatment effect. To cancel out the 1 added to the numerator we can add 1 to the denominator as well.
+
+p_value
+t_test_q2_a
+summary(model_Q2_b)
+```
+
+Plot of the null distribution and the observed treatment effect we got from this sample:
+
+```{r}
+# ggplot expects a data frame
+plot_data <- data.frame(null_dist = null_distribution)
+
+ggplot(plot_data, aes(x = null_dist)) +
+  geom_density(fill = "skyblue", alpha = 0.9) +
+  geom_vline(
+    xintercept = observed_diff,
+    color = "firebrick",
+    linewidth = 1
+  ) +
+  labs(
+    title = "Permutation null distribution",
+    subtitle = paste0(
+      "Observed difference = ", round(observed_diff, 2),
+      "  |  Two-sided p-value = ", (p_value)
+    ),
+    x = "Difference in means: women minus men",
+    y = "Density"
+  ) +
+  theme_minimal()
+```
+
+None of the 1,000 permutations produced a difference in means as extreme as the observed difference. The resulting two-sided permutation p-value is approximately 0.001. Although this is larger than the p-values obtained from the t-test and regression, this difference can be explained by the limited number of permutations, which places a lower bound on the estimated permutation p-value. All three methods lead us to reject the null hypothesis. 
