@@ -1,0 +1,246 @@
+---
+title: "Problem set 3"
+author: "Jayant Sangwan"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Part 1
+
+#### Q1: . Research Goals.
+
+
+The goal of the study is causal inference. The authors ask whether House members are held electorally accountable for their roll-call votes. The paper opens by asking whether a typical member needs "to worry about the electoral ramifications of his roll-call decisions." That is a question about what *would* happen to a member's vote share if they voted differently. Their controls for district ideology, challenger quality and campaign spending point the same way, since they are meant to isolate the independent effect of legislative voting on electoral performance. 
+
+The main weakness is that the language slides between causal and associational claims. The abstract describes the "relationship" between electoral performance and roll-call support. The hypothesis and conclusions, by contrast, say extreme voting produces a lower vote share and that members are "accountable." This equivocation leaves the research question vague until the hypothesis is stated. Also, as *What Is Your Estimand?* warns, the authors state their goal inside a statistical model: vote share should move with voting, holding district ideology and everything else constant. They don't define a target quantity that exists independently of the regression.
+
+### Q2 Estimands.
+
+A theoretical estimand has two parts: a unit-specific quantity and a target population. The authors define neither explicitly. They go straight from the hypothesis to a regression coefficient.
+
+Reading the paper's argument, the unit-specific quantity can be the difference in incumbent *i*'s electoral support in election *t* between two potential voting records, one closer to the ideological extreme of their party and one more moderate, $Y_{it}(\text{extreme}) - Y_{it}(\text{moderate})$. 
+
+The target population is also unclear. The authors make claims about "a typical House member." But the data cover only incumbents in contested races from 1956 to 1996.
+
+Empirically, extremity is measured with ADA scores (the ADA score for Democrats, 100 minus it for Republicans), and the contrast the authors interpret is a 25-point shift, roughly one standard deviation. The empirical estimand is the difference in average vote share between incumbents whose extremity differs by 25 points but who are the same on the controls. The linear model summarises this as $0.25 * \beta_1$ , which is about 2 percentage points in Table 2. The model assumes this effect is identical for every incumbent in every district, holding other things constant.
+
+The authors could clarify their estimands by stating the counterfactual directly, including the baseline and defining the target population, and justify generalising from contested races to a "typical" member.
+
+#### Q3. Identification Strategy
+
+We can never observe the same incumbent, in the same election, with two different voting records. This is the fundamental problem of causal inference. The authors deal with it by selection on observables.
+
+Extremity is continuous, so the comparison is not between two groups. The assumption is this: take two incumbents with the same district presidential vote, challenger quality, spending, freshman status, in-party status and national conditions. The difference in how extremely they vote must come from their own ideology and actions, and must be unrelated to how well they would have done electorally anyway. If that holds, any remaining difference in vote share can be attributed to their voting. The strategy also relies on the linear, additive form of the model being correct.
+
+They also add a bunch of controls like district ideology, measured by presidential vote. This is the average two-party share won by the incumbent's party's presidential candidate in the district over the two most recent elections, centred on its mean. Controls only handle confounders that are measured. They do not remove endogeneity in general as unobserved confounders and reverse causation remain possible. The authors also conducted some robustness checks which is something that improves the reliability of their results.
+
+#### Q4. Assessment of Findings.
+
+The paper is careful and thorough, but its identification strategy doesn't fully support a causal reading. The coefficients are best read as strong associations that hold after the controls. They would count as causal only if there were no unobserved confounding, and that is hard to defend. Members who vote with the party's extreme may get more help from party leaders, and the model captures that help only partly, since spending is controlled only for 1980–1996. Members who expect a tough race may also vote more moderately in anticipation, so their voting is partly a response to their expected vote share rather than only a cause of it. 
+
+The model also doesn't match the process the theory describes. The theory is about being out of step with the district thus a liberal Democrat in a very liberal district may not be punished at all, while the same record in a swing district could be costly. But extremity and presidential vote enter the model separately, so the penalty is the same everywhere. An interaction between the two, or a direct measure of member–district distance, would fit the theory better. On measurement, vote share and the win indicator are credible outcomes. The mechanism that challengers or elites report the extremity to voters, is assumed rather than measured. Coding the attacks challengers actually made on roll-call votes was something I could think of that might test it directly.
+
+#### Q5. Broader Contribution.
+
+Yes, the paper does contribute to our understanding of democratic accountability in US. The paper enters a contested literature. Rational-ignorance arguments say voters don't know their members' records. Earlier electoral studies found mixed results, and Bernstein (1989) argued members could generally vote as they pleased.
+
+Read as an inference to the best explanation, the paper's evidence is hard to account for without some electoral accountability. The negative relationship appears in every election from 1956 to 1996. In the pooled analysis it is comparable in size to challenger quality and midterm loss. It also shows up in the probability of reelection, and it survives alternative measures and specifications. No single test is airtight, but the consistent pattern makes accountability the most plausible explanation. That settles something the earlier literature disagreed on that roll-call votes matter for vote share.
+
+# Part 2
+
+```{r, include=FALSE}
+# Packages 
+library(dplyr)
+library(stargazer)
+library(marginaleffects)
+library(ggplot2)
+```
+
+## a)
+
+```{r}
+Part2_a_data <- read.csv("https://raw.githubusercontent.com/MLBurnham/pols_602_fall_2026/refs/heads/main/assignments/thermometers_hw03.csv")
+
+# keeping only non missing values for ft_police and ft_muslim 
+Part2_a_data_clean <- Part2_a_data %>% filter(!is.na(ft_police), !is.na(ft_muslim)) 
+
+#factoring party_id with democrat as the reference category 
+
+Part2_a_data_clean$party_id <- factor(Part2_a_data_clean$party_id)
+
+Part2_a_data_clean$party_id <- relevel(Part2_a_data_clean$party_id, ref = "Democrat")
+```
+
+## b)
+
+```{r, warning=FALSE}
+# regressing ft_polioce on party_id
+model_b <- lm(ft_police ~ party_id, data = Part2_a_data_clean)
+
+stargazer(model_b, type = "text")
+
+```
+
+In the regression table the Constant or intercept represents the average value for `ft_police` in Democrats or the average feeling towards to police in Democrats, this is $\approx  67.831$.
+
+Every other coefficient represents the change from this baseline value represented by the intercept. Thus a positive coefficient represents an increase from this baseline value and a negative coefficient represents a decrease from this basline vlaue represented by the intercept.
+
+Thus, the average value for `ft_polie` for Independents is $67.831 + 6.088 (\text{coefficent for Independents, see table}) \approx  73.919$, similarly, the average value for `ft_police` for Republicans is $\approx 87.436$, for people who are "Not Sure" abuot their party ID, the average feelings towards police is around $71.319$ and for others the average feelings towards police is $\approx 72.061$.
+
+These are also represent the sample means of the variable `ft_police` for each party Id. To make sure we can calculate the sample means and make sure they are as we reported above:
+
+```{r}
+Part2_a_data_clean %>%
+  group_by(party_id) %>%
+  summarise(mean_value = mean(ft_police))
+```
+
+As we can see our estimates as we recovered from the regression table are the same as the sample means we calculated.
+
+## c)
+
+```{r, warning=FALSE}
+pooled_c <- lm(ft_police ~ ft_muslim,data = Part2_a_data_clean)
+
+fe_c <- lm(ft_police ~ ft_muslim + party_id, data = Part2_a_data_clean) # since we have already factored the party_id variable we don't have to use "as.factor" 
+
+stargazer(pooled_c,fe_c ,type = "text", title="Regression Results", column.labels = c("Pooled Model", "Party ID Fixed-Effects"), dep.var.labels = "Dependent Variable: Feelings Towards Police", model.numbers = FALSE, dep.var.caption = "" )
+
+```
+
+As we can see the coefficient of `ft_muslim` in th pooled model is -0.085 and is statistically significant ($p<0.01$). Across all respondents, a one-point increase in the Muslim feeling thermometer score is associated with a 0.085-point decrease in the predicted police feeling thermometer score. After adding party ID fixed effects, the coefficient changes to 0.017 and is statistically insignificant. The coefficients differ because the pooled estimate reflects both differences among respondents within the same party and differences in average ratings across parties. Once we compare respondents who share the same party ID, the estimated association is small and positive.
+
+## d)
+
+```{r, warning=FALSE}
+Part2_data_d <- Part2_a_data_clean
+
+Part2_data_d <- Part2_data_d %>%
+  group_by(party_id) %>%
+  mutate(demeaned_ft_police = ft_police - mean(ft_police, na.rm = TRUE)) %>%
+  ungroup()
+
+Part2_data_d <- Part2_data_d %>%
+  group_by(party_id) %>%
+  mutate(demeaned_ft_muslim = ft_muslim - mean(ft_muslim, na.rm = TRUE)) %>%
+  ungroup()
+
+demeaned_model <- lm(demeaned_ft_police ~ demeaned_ft_muslim, data = Part2_data_d)
+
+stargazer(fe_c, demeaned_model, type = "text",column.labels = c("Fixed-Effects", "Demeaned Model"), model.numbers = FALSE)
+
+```
+
+We can see that the demeaned model and the party fixed effects model both give a slope of 0.017.
+
+```{r}
+# What share of the total variance of ft_muslim is within-party variance?
+# for this we need total variance and the then the within party variance and get the ratio for that. 
+Part2_data_d %>%
+  ungroup() %>%
+  summarise(within_party_var = var(demeaned_ft_muslim), # since its already calculated for within party distances from the mean. 
+    total_var  = var(ft_muslim),
+    within_pct = 100 * within_party_var / total_var)
+```
+
+Within-party differences account for 83.67% of the total variation in `ft_muslim`. The fixed effects estimator uses this variation to estimate the slope. Demeaning subtracts each party’s average rating from every respondent in that party. After demeaning, every party has an average of zero on both `ft_muslim` and `ft_police`. Respondents within each party still differ in how far above or below those averages they fall. The slope of 0.017 captures whether respondents who rate Muslims above their party’s average also tend to rate police above their party’s average. Since all party means are now zero, differences between parties’ original averages cannot influence that slope.
+
+## e)
+
+```{r, warning=FALSE}
+fe_e <- lm(ft_police ~ ft_muslim + as.factor(neighborhood),
+           data = Part2_a_data_clean)
+
+stargazer(
+  pooled_c, fe_c, fe_e,
+  type = "text",
+  column.labels = c("Pooled OLS", "Party FE", "Neighborhood FE"),
+  keep = "^ft_muslim$",
+  add.lines = list(
+    c("Party fixed effects",         "No", "Yes", "No"),
+    c("Neighborhood fixed effects",  "No", "No",  "Yes")
+  )
+)
+```
+
+```{r}
+Part2_a_data_clean %>%
+  group_by(neighborhood) %>%
+  mutate(
+    demeaned_ft_muslim = ft_muslim - mean(ft_muslim)
+  ) %>%
+  ungroup() %>%
+  summarise(
+    within_neighborhood_var = var(demeaned_ft_muslim),
+    total_var = var(ft_muslim),
+    within_pct = 100 * within_neighborhood_var / total_var
+  )
+```
+
+The coefficient on ft_muslim is −0.085 in the pooled model, 0.017 in the party fixed effects model, and −0.080 in the neighborhood fixed effects model. The corresponding standard errors are 0.0116, 0.0121, and 0.0296. While 83.67% of the variation in ft_muslim occurs within parties, only 15.46% occurs within neighborhoods. Consequently, the neighborhood fixed effects model has considerably less variation available to estimate the slope, resulting in a larger standard error. This illustrates a potential cost of including fixed effects. Although they can account for unobserved differences between groups, they can also reduce the precision of the estimated coefficient.
+
+## f)
+
+```{r, warning=FALSE}
+fe_f <- lm(ft_police ~ ft_muslim + party_id + educ + race + sex, data = Part2_a_data_clean)
+
+stargazer(fe_f, type = "text")
+
+```
+
+After controlling for education, race, and sex, the coefficient on ft_muslim increases from 0.017 to 0.044 and becomes statistically significant. This change suggests that party fixed effects did not fully account for potential confounding associated with these demographic variables, as they also vary within parties. Had the coefficient remained unchanged, we could conclude that adding these controls had no net influence on the estimated association. However, we could not conclude that party fixed effects eliminated all confounding, since the influence of different omitted variables could offset one another and other unobserved confounders could remain.
+
+## g)
+
+```{r, warning=FALSE}
+interaction_model <- lm(ft_police ~ ft_muslim*party_id, data = Part2_a_data_clean)
+
+stargazer(interaction_model, type = "text")
+```
+
+The interaction model allows the slope to differ for each group, here , party ID. To recover the overall effect or slope coefficient of each party Id we just have to add up the base coefficient of `ft_muslim` with interaction variable with the relevant party_id. For example, the effect of one unit increase in `ft_muslim` in Independents is $0.052 +(-0.076) = -0.024$. Similarly we can compute the slope coefficient for each party.
+
+- Democrat (reference): 0.052
+- Republican: 0.052 + (-0.012) = 0.040
+- Not Sure: 0.052 + 0.273 = 0.325
+- Other: 0.052 + (-0.184) = -0.132
+
+This simple maths woks here because the partyID variables are 0/1 dummies thus presence of a given party ID would simply mean adding the coefficient to the ft_muslim coefficient
+
+We can compute the exact slopes by using the predictions form the model using marginaleffects package.
+
+```{r}
+avg_slopes(
+  interaction_model,
+  variables = "ft_muslim",
+  by = "party_id"
+)
+```
+
+As we can see we can now recover the slope for the reference category as well (Democrats), and most of our rough estimates are the same as this approach.
+
+```{r}
+# F test: 
+anova(fe_c, interaction_model, test = "F")
+
+# R-squared and RSME
+fit_stats <- function(model) {
+  tibble(
+    R_squared = summary(model)$r.squared,
+    RMSE = sqrt(mean(residuals(model)^2))
+  )
+}
+
+bind_rows(
+  "Pooled" = fit_stats(pooled_c),
+  "Party fixed effects" = fit_stats(fe_c),
+  "Interaction" = fit_stats(interaction_model),
+  .id = "Model"
+)
+
+```
+
+Moving from the pooled model to the party fixed effects model increases the share of variation in `ft_police` explained from 1.14% to 10.26% and reduces RMSE by about 1.15 thermometer points. Allowing the slope on `ft_muslim` to differ by party raises the share explained to 10.63%, an additional 0.37 percentage points, and reduces RMSE by only 0.05 thermometer points. The F-test rejects the null that all five parties have the same slope, $(F(4,4666)=4.876, p=0.00064)$. Thus, there is statistical evidence that at least one party’s slope differs, although estimating separate slopes adds little to the model’s overall in-sample fit.
